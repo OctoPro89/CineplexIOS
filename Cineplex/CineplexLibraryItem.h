@@ -15,6 +15,7 @@
 @property (nonatomic) uint64_t itemID;
 @property (nonatomic, copy) NSString *title;
 @property (nonatomic, copy) NSString *beginAirDate;
+@property (nonatomic, copy) NSString *desc;
 @property (nonatomic) NSInteger numSeasons;
 @property (nonatomic, strong) NSArray<CineplexFile *> *files;
 

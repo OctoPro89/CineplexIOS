@@ -13,6 +13,7 @@
 @property (nonatomic) uint64_t fileID;
 @property (nonatomic, copy) NSString *path;
 @property (nonatomic, copy) NSString *title;
+@property (nonatomic) BOOL remuxAvailable;
 @property (nonatomic) NSInteger season;
 @property (nonatomic) NSInteger episode;
 

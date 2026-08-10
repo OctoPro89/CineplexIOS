@@ -87,7 +87,7 @@
     }
     else
     {
-        self.subtitleLabel.text = item.beginAirDate;
+        self.subtitleLabel.text = [NSString stringWithFormat:@"Movie • %@", item.beginAirDate];
     }
 
     self.posterView.image = nil;
@@ -95,10 +95,7 @@
 
     NSURL *url = [[CineplexAPIClient sharedClient] posterURLForItem:item];
 
-    NSURLSessionDataTask *task =
-    [[NSURLSession sharedSession]
-     dataTaskWithURL:url
-     completionHandler:^(NSData *data, NSURLResponse *response, NSError *error)
+    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error)
     {
         if (error) {
             return;

@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0C4778BD30242FDD00C0B77C /* UIUtils.m in Sources */ = {isa = PBXBuildFile; fileRef = 0C4778BC30242FDD00C0B77C /* UIUtils.m */; };
+		0C7A19323029782200E8DA0B /* todo.rtf in Resources */ = {isa = PBXBuildFile; fileRef = 0C7A19313029782200E8DA0B /* todo.rtf */; };
 		0CD529013021FE0900C60638 /* AppDelegate.m in Sources */ = {isa = PBXBuildFile; fileRef = 0CD529003021FE0900C60638 /* AppDelegate.m */; };
 		0CD529043021FE0900C60638 /* SceneDelegate.m in Sources */ = {isa = PBXBuildFile; fileRef = 0CD529033021FE0900C60638 /* SceneDelegate.m */; };
 		0CD529073021FE0900C60638 /* ViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 0CD529063021FE0900C60638 /* ViewController.m */; };
@@ -14,9 +16,18 @@
 		0CD5290C3021FE0B00C60638 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0CD5290B3021FE0B00C60638 /* Assets.xcassets */; };
 		0CD5290F3021FE0B00C60638 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 0CD5290D3021FE0B00C60638 /* LaunchScreen.storyboard */; };
 		0CD529123021FE0B00C60638 /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = 0CD529113021FE0B00C60638 /* main.m */; };
+		0CD9B9773023773400A3F9A6 /* LibraryViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 0CD9B9763023773400A3F9A6 /* LibraryViewController.m */; };
+		0CD9B97A302377BA00A3F9A6 /* CineplexAPIClient.m in Sources */ = {isa = PBXBuildFile; fileRef = 0CD9B979302377BA00A3F9A6 /* CineplexAPIClient.m */; };
+		0CD9B97F30237C1000A3F9A6 /* CineplexPosterCell.m in Sources */ = {isa = PBXBuildFile; fileRef = 0CD9B97E30237C1000A3F9A6 /* CineplexPosterCell.m */; };
+		0CD9B98130237F9D00A3F9A6 /* CineplexFile.m in Sources */ = {isa = PBXBuildFile; fileRef = 0CD9B98030237F9D00A3F9A6 /* CineplexFile.m */; };
+		0CD9B98330237FB400A3F9A6 /* CineplexLibraryItem.m in Sources */ = {isa = PBXBuildFile; fileRef = 0CD9B98230237FB400A3F9A6 /* CineplexLibraryItem.m */; };
+		0CD9B986302391C200A3F9A6 /* LibraryItemDetailViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 0CD9B985302391C200A3F9A6 /* LibraryItemDetailViewController.m */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		0C4778BB30242FB000C0B77C /* UIUtils.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = UIUtils.h; sourceTree = "<group>"; };
+		0C4778BC30242FDD00C0B77C /* UIUtils.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = UIUtils.m; sourceTree = "<group>"; };
+		0C7A19313029782200E8DA0B /* todo.rtf */ = {isa = PBXFileReference; lastKnownFileType = text.rtf; path = todo.rtf; sourceTree = "<group>"; };
 		0CD528FC3021FE0900C60638 /* Cineplex.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Cineplex.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		0CD528FF3021FE0900C60638 /* AppDelegate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AppDelegate.h; sourceTree = "<group>"; };
 		0CD529003021FE0900C60638 /* AppDelegate.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = AppDelegate.m; sourceTree = "<group>"; };
@@ -29,6 +40,18 @@
 		0CD5290E3021FE0B00C60638 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		0CD529103021FE0B00C60638 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		0CD529113021FE0B00C60638 /* main.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
+		0CD9B9753023770000A3F9A6 /* LibraryViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LibraryViewController.h; sourceTree = "<group>"; };
+		0CD9B9763023773400A3F9A6 /* LibraryViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LibraryViewController.m; sourceTree = "<group>"; };
+		0CD9B9783023778E00A3F9A6 /* CineplexAPIClient.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = CineplexAPIClient.h; sourceTree = "<group>"; };
+		0CD9B979302377BA00A3F9A6 /* CineplexAPIClient.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = CineplexAPIClient.m; sourceTree = "<group>"; };
+		0CD9B97B3023783F00A3F9A6 /* CineplexFile.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = CineplexFile.h; sourceTree = "<group>"; };
+		0CD9B97C3023787F00A3F9A6 /* CineplexLibraryItem.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = CineplexLibraryItem.h; sourceTree = "<group>"; };
+		0CD9B97D30237BD200A3F9A6 /* CineplexPosterCell.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = CineplexPosterCell.h; sourceTree = "<group>"; };
+		0CD9B97E30237C1000A3F9A6 /* CineplexPosterCell.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = CineplexPosterCell.m; sourceTree = "<group>"; };
+		0CD9B98030237F9D00A3F9A6 /* CineplexFile.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = CineplexFile.m; sourceTree = "<group>"; };
+		0CD9B98230237FB400A3F9A6 /* CineplexLibraryItem.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = CineplexLibraryItem.m; sourceTree = "<group>"; };
+		0CD9B9843023918400A3F9A6 /* LibraryItemDetailViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LibraryItemDetailViewController.h; sourceTree = "<group>"; };
+		0CD9B985302391C200A3F9A6 /* LibraryItemDetailViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LibraryItemDetailViewController.m; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -45,6 +68,7 @@
 		0CD528F33021FE0900C60638 = {
 			isa = PBXGroup;
 			children = (
+				0C7A19313029782200E8DA0B /* todo.rtf */,
 				0CD528FE3021FE0900C60638 /* Cineplex */,
 				0CD528FD3021FE0900C60638 /* Products */,
 			);
@@ -72,6 +96,20 @@
 				0CD5290D3021FE0B00C60638 /* LaunchScreen.storyboard */,
 				0CD529103021FE0B00C60638 /* Info.plist */,
 				0CD529113021FE0B00C60638 /* main.m */,
+				0CD9B9753023770000A3F9A6 /* LibraryViewController.h */,
+				0CD9B9763023773400A3F9A6 /* LibraryViewController.m */,
+				0CD9B9783023778E00A3F9A6 /* CineplexAPIClient.h */,
+				0CD9B979302377BA00A3F9A6 /* CineplexAPIClient.m */,
+				0CD9B97B3023783F00A3F9A6 /* CineplexFile.h */,
+				0CD9B98030237F9D00A3F9A6 /* CineplexFile.m */,
+				0CD9B97C3023787F00A3F9A6 /* CineplexLibraryItem.h */,
+				0CD9B98230237FB400A3F9A6 /* CineplexLibraryItem.m */,
+				0CD9B97D30237BD200A3F9A6 /* CineplexPosterCell.h */,
+				0CD9B97E30237C1000A3F9A6 /* CineplexPosterCell.m */,
+				0CD9B9843023918400A3F9A6 /* LibraryItemDetailViewController.h */,
+				0CD9B985302391C200A3F9A6 /* LibraryItemDetailViewController.m */,
+				0C4778BB30242FB000C0B77C /* UIUtils.h */,
+				0C4778BC30242FDD00C0B77C /* UIUtils.m */,
 			);
 			path = Cineplex;
 			sourceTree = "<group>";
@@ -133,6 +171,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				0C7A19323029782200E8DA0B /* todo.rtf in Resources */,
 				0CD5290F3021FE0B00C60638 /* LaunchScreen.storyboard in Resources */,
 				0CD5290C3021FE0B00C60638 /* Assets.xcassets in Resources */,
 				0CD5290A3021FE0900C60638 /* Main.storyboard in Resources */,
@@ -146,10 +185,17 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				0CD9B98330237FB400A3F9A6 /* CineplexLibraryItem.m in Sources */,
+				0CD9B9773023773400A3F9A6 /* LibraryViewController.m in Sources */,
+				0CD9B98130237F9D00A3F9A6 /* CineplexFile.m in Sources */,
 				0CD529073021FE0900C60638 /* ViewController.m in Sources */,
 				0CD529013021FE0900C60638 /* AppDelegate.m in Sources */,
 				0CD529123021FE0B00C60638 /* main.m in Sources */,
+				0CD9B986302391C200A3F9A6 /* LibraryItemDetailViewController.m in Sources */,
 				0CD529043021FE0900C60638 /* SceneDelegate.m in Sources */,
+				0C4778BD30242FDD00C0B77C /* UIUtils.m in Sources */,
+				0CD9B97A302377BA00A3F9A6 /* CineplexAPIClient.m in Sources */,
+				0CD9B97F30237C1000A3F9A6 /* CineplexPosterCell.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -12,7 +12,7 @@
 
 @class CineplexLibraryItem;
 
-@interface LibraryItemDetailViewController : UIViewController
+@interface LibraryItemDetailViewController : UIViewController <NSURLSessionDownloadDelegate>
 
 - (instancetype)initWithItem:(CineplexLibraryItem *)item;
 

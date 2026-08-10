@@ -38,6 +38,7 @@
     [task resume];
 }
 
+/*
 - (void)remuxMedia:(uint64_t)mediaID withCompletionCallback:(CineplexRemuxMediaCompletion)completion
 {
     NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"%@/api/remux?mediaID=%llu", self.serverURL, mediaID]];
@@ -50,6 +51,7 @@
     
     [task resume];
 }
+ */
 
 - (void)getServerRemuxStatus:(CineplexServerRemuxStatusCompletion)completion
 {
@@ -92,9 +94,16 @@
             return;
         }
 
-        
-        NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        NSError *jsonError;
+        NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:&jsonError];
 
+        if (jsonError)
+        {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                completion(nil, jsonError);
+            });
+        }
+        
         NSMutableArray *items = [NSMutableArray array];
 
         for (NSDictionary *dict in json[@"items"])
@@ -107,6 +116,7 @@
             NSDictionary *meta = dict[@"meta"];
 
             item.beginAirDate = meta[@"begin_air_date"];
+            item.desc = meta[@"description"];
             item.numSeasons = [meta[@"num_seasons"] integerValue];
 
             NSMutableArray *files = [NSMutableArray array];
@@ -118,6 +128,7 @@
                 file.fileID = [f[@"id"] unsignedLongLongValue];
                 file.path = f[@"path"];
                 file.title = f[@"title"];
+                file.remuxAvailable = [f[@"remux_available"] boolValue];
                 file.season = [f[@"season"] integerValue];
                 file.episode = [f[@"episode"] integerValue];
 
@@ -189,5 +200,118 @@
     NSString *url = [NSString stringWithFormat:@"%@/api/stream_item?mediaID=%llu", self.serverURL, file.fileID];
     return [NSURL URLWithString:url];
 }
+
+- (void)checkRemuxStatusWithProgress:(void (^)(float progress, NSString *state))progress completion:(void (^)(BOOL finished, NSError *error))completion
+{
+    NSString *urlString = [NSString stringWithFormat:@"%@/api/remux_status", self.serverURL];
+    NSURL *url = [NSURL URLWithString:urlString];
+    NSURLRequest *request = [NSURLRequest requestWithURL:url];
+    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error)
+    {
+        if (error)
+        {
+            completion(NO, error);
+            return;
+        }
+
+        NSError *jsonError;
+        NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:&jsonError];
+        if (jsonError)
+        {
+            completion(NO, jsonError);
+            return;
+        }
+
+        BOOL success = [json[@"success"] boolValue];
+        if (!success)
+        {
+            NSError *remuxError = [NSError errorWithDomain:@"Cineplex" code:-2 userInfo:@{ NSLocalizedDescriptionKey:@"Remux failed" }];
+            completion(NO, remuxError);
+            return;
+        }
+
+        float percent = [json[@"progress"] floatValue] / 100.0f;
+        NSString *state = json[@"state"];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (progress)
+                progress(percent, state);
+
+            if ([json[@"progress"] floatValue] >= 100)
+            {
+                completion(YES, nil);
+            }
+            else
+            {
+                completion(NO, nil);
+            }
+        });
+    }];
+
+    [task resume];
+}
+
+- (void)remuxFile:(CineplexFile *)file progress:(CineplexRemuxProgressCallback)progress completion:(CineplexRemuxFileCompletion)completion
+{
+    if (!file)
+    {
+        if (completion)
+        {
+            NSError *error =
+            [NSError errorWithDomain:@"Cineplex" code:-1 userInfo:@{ NSLocalizedDescriptionKey:@"Invalid file" }];
+            completion(error);
+        }
+
+        return;
+    }
+
+    NSString *urlString = [NSString stringWithFormat:@"%@/api/remux?mediaID=%llu", self.serverURL, file.fileID];
+    NSURL *url = [NSURL URLWithString:urlString];
+    NSURLRequest *request = [NSURLRequest requestWithURL:url];
+    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error)
+    {
+        if (error)
+        {
+            if (completion)
+                completion(error);
+
+            return;
+        }
+        
+        __block NSTimer *timer = nil;
+
+        // remux started
+        dispatch_async(dispatch_get_main_queue(), ^{
+            timer = [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *timer)
+            {
+                [self checkRemuxStatusWithProgress:progress completion:^(BOOL finished, NSError *error)
+                {
+                    if (error)
+                    {
+                        [timer invalidate];
+
+                        if (completion)
+                            completion(error);
+                        
+                        return;
+                    }
+                    
+                    if (finished)
+                    {
+                        [timer invalidate];
+                        
+                        if (completion)
+                            completion(nil);
+                    }
+                }];
+            }];
+
+            [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSRunLoopCommonModes];
+        });
+    }];
+
+    [task resume];
+}
+
+NSNotificationName const CineplexLibraryDidUpdateNotification = @"CineplexLibraryDidUpdateNotification";
 
 @end

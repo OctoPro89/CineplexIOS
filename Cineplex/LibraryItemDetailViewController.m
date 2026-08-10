@@ -10,6 +10,8 @@
 #import "CineplexLibraryItem.h"
 #import "CineplexFile.h"
 #import "CineplexAPIClient.h"
+#import "UIUtils.h"
+
 #import <AVFoundation/AVFoundation.h>
 #import <AVKit/AVKit.h>
 
@@ -25,13 +27,18 @@
 @property (nonatomic, strong) UILabel *episodesTitleLabel;
 @property (nonatomic, strong) UITableView *episodesTableView;
 @property (nonatomic, strong) UILabel *overviewLabel;
+@property (nonatomic, strong) UILabel *progressStatusLabel;
+@property (nonatomic, strong) UIProgressView *progressView;
+@property (nonatomic, strong) UIView *statusContainer;
 @property (nonatomic, strong) AVPlayer *player;
+@property (nonatomic, strong) NSURLSession *session;
+@property (nonatomic, strong) NSURLSessionDownloadTask *downloadTask;
+@property (nonatomic) BOOL downloadingFile;
+@property (nonatomic, strong) CineplexFile *currentDownload;
 
 @end
 
-
 @implementation LibraryItemDetailViewController
-
 
 - (instancetype)initWithItem:(CineplexLibraryItem *)item
 {
@@ -45,7 +52,6 @@
     return self;
 }
 
-
 - (void)viewDidLoad
 {
     [super viewDidLoad];
@@ -56,7 +62,6 @@
     [self setupViews];
     [self configureViews];
 }
-
 
 - (void)setupViews
 {
@@ -99,6 +104,15 @@
     self.overviewLabel.font = [UIFont systemFontOfSize:16];
     self.overviewLabel.numberOfLines = 0;
     
+    self.progressStatusLabel = [[UILabel alloc] init];
+    self.progressStatusLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    self.progressStatusLabel.textColor = UIColor.whiteColor;
+    self.progressStatusLabel.font = [UIFont systemFontOfSize:15];
+
+    self.progressView = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
+    self.progressView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.progressView.progress = 0.0;
+    
     self.episodesTableView = [[UITableView alloc] init];
     self.episodesTableView.translatesAutoresizingMaskIntoConstraints = NO;
 
@@ -120,6 +134,15 @@
     [content addSubview:self.episodesTitleLabel];
     [content addSubview:self.episodesTableView];
     [content addSubview:self.overviewLabel];
+    
+    self.statusContainer = [[UIView alloc] init];
+    self.statusContainer.translatesAutoresizingMaskIntoConstraints = NO;
+    self.statusContainer.hidden = YES;
+
+    [self.statusContainer addSubview:self.progressStatusLabel];
+    [self.statusContainer addSubview:self.progressView];
+
+    [content addSubview:self.statusContainer];
 
     [NSLayoutConstraint activateConstraints:@[
 
@@ -163,7 +186,20 @@
         [self.overviewLabel.topAnchor constraintEqualToAnchor:self.airDateLabel.bottomAnchor constant:25],
         [self.overviewLabel.leadingAnchor constraintEqualToAnchor:self.titleLabel.leadingAnchor],
         [self.overviewLabel.trailingAnchor constraintEqualToAnchor:self.titleLabel.trailingAnchor],
-        [self.overviewLabel.bottomAnchor constraintEqualToAnchor:self.episodesTitleLabel.topAnchor constant:-20],
+        [self.overviewLabel.bottomAnchor constraintEqualToAnchor:self.progressStatusLabel.topAnchor constant:-20],
+        
+        [self.progressStatusLabel.topAnchor constraintEqualToAnchor:self.statusContainer.topAnchor],
+        [self.progressStatusLabel.leadingAnchor constraintEqualToAnchor:self.statusContainer.leadingAnchor],
+
+        [self.progressView.topAnchor constraintEqualToAnchor:self.progressStatusLabel.bottomAnchor constant:10],
+        [self.progressView.leadingAnchor constraintEqualToAnchor:self.statusContainer.leadingAnchor],
+        [self.progressView.trailingAnchor constraintEqualToAnchor:self.statusContainer.trailingAnchor],
+        [self.progressView.bottomAnchor constraintEqualToAnchor:self.statusContainer.bottomAnchor],
+        
+        [self.overviewLabel.bottomAnchor constraintEqualToAnchor:self.statusContainer.topAnchor constant:-20],
+        [self.statusContainer.bottomAnchor constraintEqualToAnchor:self.episodesTitleLabel.topAnchor constant:-20],
+        [self.statusContainer.leadingAnchor constraintEqualToAnchor:self.titleLabel.leadingAnchor],
+        [self.statusContainer.trailingAnchor constraintEqualToAnchor:self.titleLabel.trailingAnchor],
         
         [self.episodesTitleLabel.leadingAnchor constraintEqualToAnchor:self.titleLabel.leadingAnchor],
         [self.episodesTitleLabel.trailingAnchor constraintEqualToAnchor:self.titleLabel.trailingAnchor],
@@ -182,7 +218,6 @@
 {
     self.titleLabel.text = self.item.title;
 
-
     if (self.item.numSeasons > 0)
     {
         self.metadataLabel.text =
@@ -194,28 +229,49 @@
     }
     else
     {
-        self.metadataLabel.text = self.item.beginAirDate;
+        self.metadataLabel.text = @"Movie";
+        self.airDateLabel.text = [NSString stringWithFormat:@"Aired: %@", self.item.beginAirDate];
+        self.episodesTitleLabel.hidden = true; // remove for movies
     }
 
-
-    self.overviewLabel.text = @"No description available.";
-
+    self.overviewLabel.text = [self.item.desc length] == 0 ? @"No description available." : self.item.desc;
+    
     NSURL *url = [[CineplexAPIClient sharedClient] posterURLForItem:self.item];
 
-    [[[NSURLSession sharedSession]
-      dataTaskWithURL:url
-      completionHandler:^(NSData *data, NSURLResponse *response, NSError *error)
-      {
-          if (!data)
-              return;
+    NSURLSessionDataTask *task =
+    [[NSURLSession sharedSession]
+     dataTaskWithURL:url
+     completionHandler:^(NSData *data, NSURLResponse *response, NSError *error)
+    {
+        if (error) {
+            return;
+        }
 
-          UIImage *image = [UIImage imageWithData:data];
+        NSHTTPURLResponse *httpResponse = (NSHTTPURLResponse *)response;
+        NSInteger statusCode = httpResponse.statusCode;
 
-          dispatch_async(dispatch_get_main_queue(), ^{
-              self.posterView.image = image;
-          });
+        if (statusCode == 200) {
+            UIImage *image = [UIImage imageWithData:data];
 
-      }] resume];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                self.posterView.image = image;
+            });
+        } else if (statusCode == 404) {
+            // Try tmdb
+            [[CineplexAPIClient sharedClient] tmdbPosterURLForItem:self.item withCompletionCallback:^(NSURL *posterURL) {
+                [UIUtils loadImageFromURL:posterURL completion:^(UIImage *image) {
+                    if (image)
+                    {
+                        self.posterView.image = image;
+                    }
+                }];
+            }];
+        } else {
+            // Handle other HTTP errors if needed.
+        }
+    }];
+    
+    [task resume];
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section
@@ -232,7 +288,14 @@
     }
     CineplexFile *file = self.item.files[indexPath.row];
 
-    cell.accessoryType = UITableViewCellAccessoryNone;
+    UIButton *downloadButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [downloadButton setImage:[UIImage systemImageNamed:@"arrow.down.circle"] forState:UIControlStateNormal];
+    downloadButton.frame = CGRectMake(0, 0, 36, 36);
+    [downloadButton addTarget:self action:@selector(downloadButtonTapped:) forControlEvents:UIControlEventTouchUpInside];
+//    cell.accessoryView = downloadButton;
+    downloadButton.tag = file.fileID;
+    
+//    cell.accessoryType = UITableViewCellAccessoryNone;
     cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     cell.backgroundColor = UIColor.blackColor;
     cell.textLabel.textColor = UIColor.lightGrayColor;
@@ -242,8 +305,51 @@
     cell.detailTextLabel.numberOfLines = 0;
 
 //    NSString *filename = [self displayFilename:file.path];
-    cell.textLabel.text = [NSString stringWithFormat:@"Season %ld Episode %ld", (long)file.season, (long)file.episode];
+    if (file.season == 0 && file.episode == 0)
+    {
+        cell.textLabel.hidden = true;
+    }
+    else
+    {
+        cell.textLabel.text = [NSString stringWithFormat:@"Season %ld Episode %ld", (long)file.season, (long)file.episode];
+    }
     cell.detailTextLabel.text = file.title;// filename;
+    
+    if (file.remuxAvailable)
+    {
+        UILabel *statusLabel = [[UILabel alloc] init];
+//        statusLabel.text = @"Remux Cached";
+        statusLabel.text = @"Cached";
+        statusLabel.textColor = UIColor.systemGreenColor;
+        statusLabel.font = [UIFont boldSystemFontOfSize:11];
+        [statusLabel sizeToFit];
+
+        CGFloat spacing = 8.0;
+        CGFloat totalWidth = statusLabel.frame.size.width + spacing + downloadButton.frame.size.width;
+        CGFloat maxHeight = MAX(statusLabel.frame.size.height, downloadButton.frame.size.height);
+        
+        UIView *containerView = [[UIView alloc] init];
+        containerView.frame = CGRectMake(0, 0, totalWidth, maxHeight);
+        
+        CGRect labelFrame = statusLabel.frame;
+        labelFrame.origin.x = 0;
+        labelFrame.origin.y = (maxHeight - labelFrame.size.height) / 2.0;
+        statusLabel.frame = labelFrame;
+        
+        CGRect buttonFrame = downloadButton.frame;
+        buttonFrame.origin.x = CGRectGetMaxX(statusLabel.frame) + spacing;
+        buttonFrame.origin.y = (maxHeight - buttonFrame.size.height) / 2.0;
+        downloadButton.frame = buttonFrame;
+        
+        [containerView addSubview:statusLabel];
+        [containerView addSubview:downloadButton];
+        
+        cell.accessoryView = containerView;
+    }
+    else
+    {
+        cell.accessoryView = nil;
+    }
 
     return cell;
 }
@@ -274,9 +380,11 @@
                                         style:UIAlertActionStyleCancel
                                         handler:nil]];
 
-        [alert addAction:[UIAlertAction actionWithTitle:@"Remux"
-                                        style:UIAlertActionStyleDefault
-                                        handler:nil]];
+        __weak typeof(self) weakSelf = self;
+        [alert addAction:[UIAlertAction actionWithTitle:@"Remux" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action)
+        {
+            [weakSelf startRemux:file];
+        }]];
 
         [self presentViewController:alert animated:YES completion:nil];
         return;
@@ -291,9 +399,7 @@
     AVPlayerViewController *playerVC = [[AVPlayerViewController alloc] init];
     playerVC.player = self.player;
 
-    [self presentViewController:playerVC
-                       animated:YES
-                     completion:^{
+    [self presentViewController:playerVC animated:YES completion:^{
         [self.player play];
     }];
 }
@@ -308,6 +414,196 @@
     }
 
     return filename;
+}
+
+- (void)startRemux:(CineplexFile *)file
+{
+    self.statusContainer.hidden = NO;
+
+    self.progressStatusLabel.text = @"Preparing video...";
+    self.progressView.progress = 0;
+    self.progressView.progressTintColor = UIColor.systemBlueColor;
+
+    [[CineplexAPIClient sharedClient] remuxFile:file progress:^(float progress, NSString *state)
+    {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self.progressView.progress = progress;
+            self.progressStatusLabel.text = [NSString stringWithFormat:@"%@ %.0f%%", state, progress * 100];
+        });
+
+    } completion:^(NSError *error)
+     {
+         dispatch_async(dispatch_get_main_queue(), ^{
+             if (error)
+             {
+                 self.progressStatusLabel.text = @"Remux failed.";
+                 self.progressView.progressTintColor = UIColor.redColor;
+                 return;
+             }
+
+             self.progressView.progressTintColor = UIColor.systemGreenColor;
+             [self.progressView setProgress:1.0 animated:YES];
+             self.progressStatusLabel.text = @"Remux finished";
+
+             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)),
+                            dispatch_get_main_queue(), ^{
+                 [UIView animateWithDuration:0.25 animations:^{
+                     self.statusContainer.alpha = 0;
+                 } completion:^(BOOL finished) {
+                     self.statusContainer.hidden = YES;
+                     self.statusContainer.alpha = 1.0;
+
+                     // DB *should* be rescanned by server, getting stream URL *should* return remuxed one.
+                     // However client-side data needs to be rescanned so that file extensions match current etc
+                     [[CineplexAPIClient sharedClient] getLibrary:^(NSArray *items, NSError *error)
+                     {
+                         if (error) { return; }
+                         
+                         // TODO: maybe optimize
+                         CineplexLibraryItem *updatedItem = nil;
+                         for (CineplexLibraryItem *item in items)
+                         {
+                             if (item.itemID == self.item.itemID)
+                             {
+                                 updatedItem = item;
+                                 break;
+                             }
+                         }
+                         
+                         if (updatedItem)
+                         {
+                             self.item = updatedItem;
+                             [self.episodesTableView reloadData];
+                         }
+                         
+                         [[NSNotificationCenter defaultCenter] postNotificationName:CineplexLibraryDidUpdateNotification object:nil userInfo:@{ @"items": items }];
+                         
+                         // TODO: maybe optimize
+                         CineplexFile *updatedFile = nil;
+                         for (CineplexLibraryItem *item in items)
+                         {
+                             for (CineplexFile *candidate in item.files)
+                             {
+                                 if (candidate.fileID == file.fileID)
+                                 {
+                                     updatedFile = candidate;
+                                     self.item = item;
+                                     break;
+                                 }
+                             }
+                             
+                             if (updatedFile) { break; }
+                         }
+                         
+                         [self playFile: updatedFile];
+                     }];
+                 }];
+             });
+         });
+     }];
+}
+
+- (void)downloadButtonTapped:(UIButton *)sender
+{
+    uint64_t fileID = sender.tag;
+    self.currentDownload = nil;
+    
+    for (CineplexFile *candidate in self.item.files)
+    {
+        if (candidate.fileID == fileID)
+        {
+            self.currentDownload = candidate;
+            break;
+        }
+    }
+    
+    if (!self.currentDownload) { return; } // not sure what to do about that...
+    
+    NSURL *url = [[CineplexAPIClient sharedClient] getItemStreamURL:self.currentDownload];
+    if (!url)
+    {
+        [self showErrorDialog:@"Download failed" withMessage:@"Failed to get download URL"];
+        return;
+    }
+    
+    self.downloadingFile = true;
+    self.statusContainer.hidden = NO;
+    [self startDownloadWithURL:url];
+}
+
+- (void)startDownloadWithURL:(NSURL *)url
+{
+    self.session = [NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration defaultSessionConfiguration] delegate:self delegateQueue:[NSOperationQueue mainQueue]];
+    self.downloadTask = [self.session downloadTaskWithURL:url];
+    [self.downloadTask resume];
+}
+
+- (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)downloadTask didWriteData:(int64_t)bytesWritten totalBytesWritten:(int64_t)totalBytesWritten totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite
+{
+    if (totalBytesExpectedToWrite <= 0 || !self.downloadingFile) { return; }
+    
+    float progress = (float)totalBytesWritten / (float)totalBytesExpectedToWrite;
+    self.progressView.progress = progress;
+    self.progressStatusLabel.text = [NSString stringWithFormat:@"Downloading '%@': %.2f%%", self.currentDownload.title, progress * 100.0f];
+}
+
+- (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)downloadTask didFinishDownloadingToURL:(NSURL *)location
+{
+    NSFileManager *fileManager = [NSFileManager defaultManager];
+    NSArray *urls = [fileManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask];
+    NSURL *documentsDirectoryURL = [urls firstObject];
+    
+    // set suggested filename
+    NSString *extension = self.currentDownload.path.pathExtension.lowercaseString;
+    NSString *suggestedFilename = [NSString stringWithFormat:@"%@.%@", self.currentDownload.title, extension];
+    NSURL *destinationURL = [documentsDirectoryURL URLByAppendingPathComponent:suggestedFilename];
+    
+    // remove existing file if it already exists at the destination
+    if ([fileManager fileExistsAtPath:destinationURL.path])
+    {
+        [fileManager removeItemAtURL:destinationURL error:nil];
+    }
+    
+    // move the downloaded file from the temporary folder to the app's documents folder
+    NSError *moveError = nil;
+    BOOL success = [fileManager moveItemAtURL:location toURL:destinationURL error:&moveError];
+    
+    if (!success)
+    {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self showErrorDialog:@"Download failed" withMessage:@"Failed to copy download from temporary folder to app folder"];
+        });
+    }
+    
+    // prevent retain cycles
+    [session finishTasksAndInvalidate];
+    
+    // show little animation
+    self.progressView.progressTintColor = UIColor.systemGreenColor;
+    [self.progressView setProgress:1.0 animated:YES];
+    self.progressStatusLabel.text = @"Download finished";
+    
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        [UIView animateWithDuration:0.25 animations:^{
+            self.statusContainer.alpha = 0;
+        } completion:^(BOOL finished) {
+            self.statusContainer.hidden = YES;
+            self.statusContainer.alpha = 1.0;
+        }];
+    });
+}
+
+- (void)showErrorDialog:(NSString *)title withMessage:(NSString *)msg
+{
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title
+                                                  message:msg
+                                                  preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Ok"
+                                    style:UIAlertActionStyleDefault
+                                    handler:nil]];
+
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 @end
