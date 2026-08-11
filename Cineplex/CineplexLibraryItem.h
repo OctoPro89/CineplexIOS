@@ -19,6 +19,9 @@
 @property (nonatomic) NSInteger numSeasons;
 @property (nonatomic, strong) NSArray<CineplexFile *> *files;
 
+// not from server
+@property (nonatomic) NSInteger libraryIndex;
+
 @end
 
 #endif /* CineplexLibraryItem_h */

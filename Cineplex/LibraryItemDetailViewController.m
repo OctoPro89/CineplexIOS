@@ -34,7 +34,7 @@
 @property (nonatomic, strong) NSURLSession *session;
 @property (nonatomic, strong) NSURLSessionDownloadTask *downloadTask;
 @property (nonatomic) BOOL downloadingFile;
-@property (nonatomic, strong) CineplexFile *currentDownload;
+@property (nonatomic, strong) CineplexFile *currentDownload; // debatable whether weak or strong should be used
 
 @end
 
@@ -319,7 +319,7 @@
     {
         UILabel *statusLabel = [[UILabel alloc] init];
 //        statusLabel.text = @"Remux Cached";
-        statusLabel.text = @"Cached";
+        statusLabel.text = file.downloadAvailable ? @"Downloaded" : @"Cached";
         statusLabel.textColor = UIColor.systemGreenColor;
         statusLabel.font = [UIFont boldSystemFontOfSize:11];
         [statusLabel sizeToFit];
@@ -366,6 +366,69 @@
 {
     if (!file)
         return;
+    
+    if (file.downloadAvailable)
+    {
+        NSFileManager *fileManager = [NSFileManager defaultManager];
+        NSArray *urls = [fileManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask];
+        NSURL *documentsDirectoryURL = [urls firstObject];
+
+        NSString *extension = file.path.pathExtension.lowercaseString;
+        NSString *filename = [NSString stringWithFormat:@"%@.%@", file.title, extension];
+        NSURL *sourceURL = [documentsDirectoryURL URLByAppendingPathComponent:filename];
+        
+        // remove existing file if it already exists at the destination
+        if (![fileManager fileExistsAtPath:sourceURL.path])
+        {
+            [self showErrorDialogRoot:@"Content Error" withMessage:[NSString stringWithFormat:@"Cannot find downloaded content '%@', falling back", sourceURL.path] withCompletion:^{
+                NSString *extension = file.path.pathExtension.lowercaseString;
+                NSArray *supportedExtensions = @[@"mp4", @"m4v", @"mov"];
+
+                if (![supportedExtensions containsObject:extension])
+                {
+                    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Unsupported Format"
+                                                                  message:[NSString stringWithFormat:@".%@ files need to be remuxed before playing.", extension]
+                                                                  preferredStyle:UIAlertControllerStyleAlert];
+
+                    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel"
+                                                    style:UIAlertActionStyleCancel
+                                                    handler:nil]];
+
+                    __weak typeof(self) weakSelf = self;
+                    [alert addAction:[UIAlertAction actionWithTitle:@"Remux" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action)
+                    {
+                        [weakSelf startRemux:file];
+                    }]];
+
+                    [self presentViewController:alert animated:YES completion:nil];
+                    return;
+                }
+
+                NSURL *streamURL = [[CineplexAPIClient sharedClient] getItemStreamURL:file];
+                if (!streamURL)
+                    return;
+
+                self.player = [AVPlayer playerWithURL:streamURL];
+
+                AVPlayerViewController *playerVC = [[AVPlayerViewController alloc] init];
+                playerVC.player = self.player;
+
+                [self presentViewController:playerVC animated:YES completion:^{
+                    [self.player play];
+                }];
+            }];
+        }
+            
+        self.player = [AVPlayer playerWithURL:sourceURL];
+
+        AVPlayerViewController *playerVC = [[AVPlayerViewController alloc] init];
+        playerVC.player = self.player;
+
+        [self presentViewController:playerVC animated:YES completion:^{
+            [self.player play];
+        }];
+        return;
+    }
 
     NSString *extension = file.path.pathExtension.lowercaseString;
     NSArray *supportedExtensions = @[@"mp4", @"m4v", @"mov"];
@@ -592,6 +655,50 @@
             self.statusContainer.alpha = 1.0;
         }];
     });
+    
+    self.currentDownload.downloadAvailable = true;
+    [self updateIndexFile:self.item.libraryIndex];
+}
+
+- (void)updateIndexFile:(NSInteger)itemIndex
+{
+    NSString *documentsDirectory = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    NSString *filePath = [documentsDirectory stringByAppendingPathComponent:@"index.plist"];
+    NSMutableDictionary *index = [NSMutableDictionary dictionaryWithContentsOfFile:filePath];
+    if (!index || !index[@"items"]) { return; }
+    NSMutableArray *items = [index[@"items"] mutableCopy];
+    NSMutableDictionary *plistItem = [[NSMutableDictionary alloc] init];
+    NSMutableArray *plistFiles = [NSMutableArray array];
+    for (CineplexFile *file in self.item.files)
+    {
+        [plistFiles addObject:@{
+            @"fileID": @(file.fileID),
+            @"path": file.path,
+            @"title": file.title,
+            @"remuxAvailable": @(file.remuxAvailable),
+            @"season": @(file.season),
+            @"episode": @(file.episode),
+            @"downloadAvailable": @(file.downloadAvailable)
+        }];
+    }
+    
+    plistItem[@"itemID"] = @(self.item.itemID);
+    plistItem[@"title"] = self.item.title;
+    plistItem[@"beginAirDate"] = self.item.beginAirDate;
+    plistItem[@"desc"] = self.item.desc;
+    plistItem[@"numSeasons"] = @(self.item.numSeasons);
+    plistItem[@"files"] = plistFiles;
+    plistItem[@"libraryIndex"] = @(self.item.libraryIndex);
+    
+    items[self.item.libraryIndex] = plistItem;
+    index[@"items"] = items;
+    if (![index writeToFile:filePath atomically:YES])
+    {
+        [self showErrorDialog:@"Cache error" withMessage:@"Failed to save indexing file"];
+        return;
+    }
+    
+    [self.episodesTableView reloadData];
 }
 
 - (void)showErrorDialog:(NSString *)title withMessage:(NSString *)msg
@@ -604,6 +711,27 @@
                                     handler:nil]];
 
     [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)showErrorDialogRoot:(NSString *)title withMessage:(NSString *)msg withCompletion:(void (^ __nullable)(void))completion
+{
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title
+                                                  message:msg
+                                                  preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Ok"
+                                    style:UIAlertActionStyleDefault
+                                    handler:nil]];
+
+    // TODO: maybe use a less shitty solution
+    UIViewController *rootVC = [UIApplication sharedApplication].keyWindow.rootViewController;
+    
+    // loop through any to get real root
+    while (rootVC.presentedViewController)
+    {
+        rootVC = rootVC.presentedViewController;
+    }
+    
+    [rootVC presentViewController:alert animated:YES completion:completion];
 }
 
 @end

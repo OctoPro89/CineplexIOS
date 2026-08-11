@@ -17,6 +17,9 @@
 @property (nonatomic) NSInteger season;
 @property (nonatomic) NSInteger episode;
 
+// not from server
+@property (nonatomic) BOOL downloadAvailable;
+
 @end
 
 #endif /* CineplexFile_h */
