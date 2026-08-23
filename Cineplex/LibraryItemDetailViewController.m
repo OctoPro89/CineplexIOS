@@ -380,7 +380,7 @@
         // remove existing file if it already exists at the destination
         if (![fileManager fileExistsAtPath:sourceURL.path])
         {
-            [self showErrorDialogRoot:@"Content Error" withMessage:[NSString stringWithFormat:@"Cannot find downloaded content '%@', falling back", sourceURL.path] withCompletion:^{
+            [self showErrorDialogRoot:@"Content Error" withMessage:[NSString stringWithFormat:@"Cannot find downloaded content '%@', falling back", sourceURL.path] withOkCompletion:^(UIAlertAction *_Nullable __strong _){
                 NSString *extension = file.path.pathExtension.lowercaseString;
                 NSArray *supportedExtensions = @[@"mp4", @"m4v", @"mov"];
 
@@ -713,14 +713,14 @@
     [self presentViewController:alert animated:YES completion:nil];
 }
 
-- (void)showErrorDialogRoot:(NSString *)title withMessage:(NSString *)msg withCompletion:(void (^ __nullable)(void))completion
+- (void)showErrorDialogRoot:(NSString *)title withMessage:(NSString *)msg withOkCompletion:(void (^ __nullable)(UIAlertAction *_Nonnull __strong))completion
 {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:title
                                                   message:msg
                                                   preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"Ok"
                                     style:UIAlertActionStyleDefault
-                                    handler:nil]];
+                                    handler:completion]];
 
     // TODO: maybe use a less shitty solution
     UIViewController *rootVC = [UIApplication sharedApplication].keyWindow.rootViewController;
@@ -731,7 +731,7 @@
         rootVC = rootVC.presentedViewController;
     }
     
-    [rootVC presentViewController:alert animated:YES completion:completion];
+    [rootVC presentViewController:alert animated:YES completion:nil];
 }
 
 @end
