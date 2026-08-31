@@ -146,9 +146,67 @@
         NSMutableDictionary *index = [NSMutableDictionary dictionaryWithContentsOfFile:filePath];
         if (index && index[@"items"])
         {
-            NSArray *savedItems = [self itemsFromIndex:index];
-            self.items = savedItems;
+            NSMutableArray<CineplexLibraryItem *> *savedItems = [[self itemsFromIndex:index] mutableCopy];
+            NSMutableArray<CineplexLibraryItem *> *updatedItems = [NSMutableArray arrayWithCapacity:[items count]];
+            
+            for (int i = 0; i < (int)[items count]; ++i)
+            {
+                if ([savedItems count] < i + 1)
+                {
+                    [savedItems addObject:items[i]];
+                }
+                if (savedItems[i].itemID != items[i].itemID) { continue; }
+                [updatedItems addObject:[CineplexLibraryItem updateFromServerDatabase:savedItems[i] fromDatabaseItem:items[i]]];
+            }
+            
+            self.items = [updatedItems copy];
             [self.collectionView reloadData];
+            
+            NSMutableArray *plistItems = [NSMutableArray array];
+            for (CineplexLibraryItem *item in self.items)
+            {
+                NSMutableArray *plistFiles = [NSMutableArray array];
+                for (CineplexFile *file in item.files)
+                {
+                    [plistFiles addObject:@{
+                        @"fileID": @(file.fileID),
+                        @"path": file.path,
+                        @"title": file.title,
+                        @"remuxAvailable": @(file.remuxAvailable),
+                        @"downloadAvailable": @(file.downloadAvailable),
+                        @"season": @(file.season),
+                        @"episode": @(file.episode)
+                    }];
+                }
+                
+                [plistItems addObject:@{
+                    @"itemID": @(item.itemID),
+                    @"title": item.title,
+                    @"beginAirDate": item.beginAirDate,
+                    @"desc": item.desc,
+                    @"numSeasons": @(item.numSeasons),
+                    @"files": plistFiles,
+                    @"libraryIndex": @(item.libraryIndex)
+                }];
+            }
+            
+            NSDictionary *newIndex = @{ @"version": @1, @"items": plistItems };
+            if (![newIndex writeToFile:filePath atomically:YES])
+            {
+                UIAlertController *alert =
+                [UIAlertController
+                 alertControllerWithTitle:@"Cache Error"
+                 message:@"Failed to save indexing file"
+                 preferredStyle:UIAlertControllerStyleAlert];
+                
+                [alert addAction:
+                 [UIAlertAction actionWithTitle:@"OK"
+                                style:UIAlertActionStyleDefault
+                                handler:nil]];
+                
+                [self presentViewController:alert animated:YES completion:nil];
+            }
+            
             return;
         }
         else
@@ -156,7 +214,7 @@
             self.items = items;
             [self.collectionView reloadData];
         }
-        
+
         NSMutableArray *plistItems = [NSMutableArray array];
         for (CineplexLibraryItem *item in items)
         {

@@ -22,6 +22,8 @@
 // not from server
 @property (nonatomic) NSInteger libraryIndex;
 
++ (CineplexLibraryItem *)updateFromServerDatabase:(CineplexLibraryItem *)item fromDatabaseItem:(CineplexLibraryItem *)dbItem;
+
 @end
 
 #endif /* CineplexLibraryItem_h */

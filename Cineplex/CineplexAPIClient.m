@@ -8,6 +8,11 @@
 #import <Foundation/Foundation.h>
 #import "CineplexAPIClient.h"
 
+@interface CineplexAPIClient ()
+    @property (nonatomic, strong) NSURLSession *session;
+    @property (nonatomic, strong) NSURLSessionDownloadTask *downloadTask;
+@end
+
 @implementation CineplexAPIClient
 
 + (instancetype)sharedClient
@@ -310,6 +315,31 @@
     }];
 
     [task resume];
+}
+
+- (void)startDownloadWithURL:(NSURL *)url withFileID:(uint64_t)fileID withProgressCallback:(CineplexDownloadProgressCallback)progressCallback withFinishCallback:(CineplexDownloadFinishCallback)finishCallback
+{
+    self.downloadingFileID = fileID;
+    self.downloadingFile = true;
+    self.downloadProgressCallback = progressCallback;
+    self.downloadFinishCallback = finishCallback;
+    self.session = [NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration defaultSessionConfiguration] delegate:self delegateQueue:[NSOperationQueue mainQueue]];
+    self.downloadTask = [self.session downloadTaskWithURL:url];
+    [self.downloadTask resume];
+}
+
+- (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)downloadTask didWriteData:(int64_t)bytesWritten totalBytesWritten:(int64_t)totalBytesWritten totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite
+{
+    if (totalBytesExpectedToWrite <= 0 || !self.downloadingFile) { return; }
+    self.currentDownloadProgress = (float)totalBytesWritten / (float)totalBytesExpectedToWrite;
+    self.currentDownloadStatus = [NSString stringWithFormat:@"Downloading: %.2f%%", self.currentDownloadProgress * 100.0f];
+    self.downloadProgressCallback(session, downloadTask, bytesWritten, totalBytesWritten, totalBytesExpectedToWrite);
+}
+
+- (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)downloadTask didFinishDownloadingToURL:(NSURL *)location
+{
+    self.downloadFinishCallback(session, downloadTask, location);
+    self.downloadingFile = false;
 }
 
 NSNotificationName const CineplexLibraryDidUpdateNotification = @"CineplexLibraryDidUpdateNotification";

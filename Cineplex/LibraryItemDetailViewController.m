@@ -31,11 +31,11 @@
 @property (nonatomic, strong) UIProgressView *progressView;
 @property (nonatomic, strong) UIView *statusContainer;
 @property (nonatomic, strong) AVPlayer *player;
-@property (nonatomic, strong) NSURLSession *session;
-@property (nonatomic, strong) NSURLSessionDownloadTask *downloadTask;
-@property (nonatomic) BOOL downloadingFile;
 @property (nonatomic, strong) CineplexFile *currentDownload; // debatable whether weak or strong should be used
+@property (nonatomic) BOOL remuxing; // TODO: move to CineplexAPI
 
+- (void)downloadProgressCallback:(NSURLSession *)session withDownloadTask:(NSURLSessionDownloadTask *)downloadTask bytesWritten:(int64_t)bytesWritten totalBytesWritten:(int64_t)totalBytesWritten totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite;
+- (void)downloadFinishCallback:(NSURLSession *)session withDownloadTask:(NSURLSessionDownloadTask *)downloadTask withLocation:(NSURL *)location;
 @end
 
 @implementation LibraryItemDetailViewController
@@ -61,6 +61,48 @@
 
     [self setupViews];
     [self configureViews];
+}
+
+- (void)viewWillAppear:(BOOL)animated
+{
+    [super viewWillAppear:animated];
+
+    CineplexAPIClient *client = [CineplexAPIClient sharedClient];
+
+    if (client.downloadingFile /* client.remuxing */)
+    {
+        self.statusContainer.hidden = NO;
+        self.progressView.progress = client.currentDownloadProgress;
+        self.progressStatusLabel.text = client.currentDownloadStatus;
+
+        self.currentDownload = nil;
+        
+        for (CineplexFile *candidate in self.item.files)
+        {
+            if (candidate.fileID == client.downloadingFileID)
+            {
+                self.currentDownload = candidate;
+                break;
+            }
+        }
+        
+        if (self.currentDownload == nil)
+        {
+            [self showErrorDialog:@"Error" withMessage:@"Failed to find currently downloaded file in media list from server!"];
+        }
+        
+        __weak typeof(self) weakSelf = self;
+        client.downloadProgressCallback = ^(NSURLSession *session, NSURLSessionDownloadTask *downloadTask, int64_t bytesWritten, int64_t totalBytesWritten, int64_t totalBytesExpectedToWrite) {
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (!strongSelf) return;
+            [strongSelf downloadProgressCallback:session withDownloadTask:downloadTask bytesWritten:bytesWritten totalBytesWritten:totalBytesWritten totalBytesExpectedToWrite:totalBytesExpectedToWrite];
+        };
+        client.downloadFinishCallback = ^(NSURLSession *session, NSURLSessionDownloadTask *downloadTask, NSURL *location) {
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (!strongSelf) return;
+            [strongSelf downloadFinishCallback:session withDownloadTask:downloadTask withLocation:location];
+        };
+    }
 }
 
 - (void)setupViews
@@ -137,7 +179,7 @@
     
     self.statusContainer = [[UIView alloc] init];
     self.statusContainer.translatesAutoresizingMaskIntoConstraints = NO;
-    self.statusContainer.hidden = YES;
+    self.statusContainer.hidden = !([CineplexAPIClient sharedClient].downloadingFile);
 
     [self.statusContainer addSubview:self.progressStatusLabel];
     [self.statusContainer addSubview:self.progressView];
@@ -315,8 +357,20 @@
     }
     cell.detailTextLabel.text = file.title;// filename;
     
+    // TODO: maybe should use if (file.remuxAvailable || file.downloadAvailable)
     if (file.remuxAvailable)
     {
+        if (file.downloadAvailable)
+        {
+            [downloadButton setImage:[UIImage systemImageNamed:@"xmark.circle"] forState:UIControlStateNormal];
+            downloadButton.tintColor = UIColor.systemRedColor;
+        }
+        else
+        {
+            [downloadButton setImage:[UIImage systemImageNamed:@"arrow.down.circle"] forState:UIControlStateNormal];
+            downloadButton.tintColor = UIColor.systemBlueColor;
+        }
+        
         UILabel *statusLabel = [[UILabel alloc] init];
 //        statusLabel.text = @"Remux Cached";
         statusLabel.text = file.downloadAvailable ? @"Downloaded" : @"Cached";
@@ -481,7 +535,9 @@
 
 - (void)startRemux:(CineplexFile *)file
 {
+    self.remuxing = true;
     self.statusContainer.hidden = NO;
+    self.statusContainer.alpha = 1.0;
 
     self.progressStatusLabel.text = @"Preparing video...";
     self.progressView.progress = 0;
@@ -495,8 +551,10 @@
         });
 
     } completion:^(NSError *error)
-     {
+    {
          dispatch_async(dispatch_get_main_queue(), ^{
+             self.remuxing = false;
+             
              if (error)
              {
                  self.progressStatusLabel.text = @"Remux failed.";
@@ -511,9 +569,22 @@
              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)),
                             dispatch_get_main_queue(), ^{
                  [UIView animateWithDuration:0.25 animations:^{
-                     self.statusContainer.alpha = 0;
+                     self.remuxing = false;
+                     if (!self.currentDownload && !self.remuxing) // if a second download is started don't hide the view, same thing if remuxing
+                     {
+                         self.statusContainer.alpha = 0;
+                     }
                  } completion:^(BOOL finished) {
-                     self.statusContainer.hidden = YES;
+                     if (self.currentDownload || self.remuxing)
+                     {
+                         self.statusContainer.alpha = 1.0;
+                         self.statusContainer.hidden = NO;
+                     }
+                     else
+                     {
+                         self.statusContainer.hidden = YES;
+                     }
+                     
                      self.statusContainer.alpha = 1.0;
 
                      // DB *should* be rescanned by server, getting stream URL *should* return remuxed one.
@@ -535,7 +606,7 @@
                          
                          if (updatedItem)
                          {
-                             self.item = updatedItem;
+                             self.item = [CineplexLibraryItem updateFromServerDatabase:self.item fromDatabaseItem:updatedItem];
                              [self.episodesTableView reloadData];
                          }
                          
@@ -569,6 +640,7 @@
 - (void)downloadButtonTapped:(UIButton *)sender
 {
     uint64_t fileID = sender.tag;
+    
     self.currentDownload = nil;
     
     for (CineplexFile *candidate in self.item.files)
@@ -582,6 +654,32 @@
     
     if (!self.currentDownload) { return; } // not sure what to do about that...
     
+    // TODO: maybe not the best way to determine button state, works for now
+    if (sender.tintColor == UIColor.systemRedColor) // delete
+    {
+        NSFileManager *fileManager = [NSFileManager defaultManager];
+        NSArray *urls = [fileManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask];
+        NSURL *documentsDirectoryURL = [urls firstObject];
+        
+        // set suggested filename
+        NSString *extension = self.currentDownload.path.pathExtension.lowercaseString;
+        NSString *filename = [NSString stringWithFormat:@"%@.%@", self.currentDownload.title, extension];
+        NSURL *destinationURL = [documentsDirectoryURL URLByAppendingPathComponent:filename];
+        
+        // remove existing file if it exists at the destination
+        if ([fileManager fileExistsAtPath:destinationURL.path])
+        {
+            [fileManager removeItemAtURL:destinationURL error:nil];
+        }
+        
+        self.currentDownload.downloadAvailable = false;
+        [self updateIndexFile:self.item.libraryIndex];
+        [self.episodesTableView reloadData];
+        return;
+    }
+    
+    if ([CineplexAPIClient sharedClient].downloadingFile) { return; }
+    
     NSURL *url = [[CineplexAPIClient sharedClient] getItemStreamURL:self.currentDownload];
     if (!url)
     {
@@ -589,28 +687,28 @@
         return;
     }
     
-    self.downloadingFile = true;
     self.statusContainer.hidden = NO;
-    [self startDownloadWithURL:url];
-}
-
-- (void)startDownloadWithURL:(NSURL *)url
-{
-    self.session = [NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration defaultSessionConfiguration] delegate:self delegateQueue:[NSOperationQueue mainQueue]];
-    self.downloadTask = [self.session downloadTaskWithURL:url];
-    [self.downloadTask resume];
-}
-
-- (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)downloadTask didWriteData:(int64_t)bytesWritten totalBytesWritten:(int64_t)totalBytesWritten totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite
-{
-    if (totalBytesExpectedToWrite <= 0 || !self.downloadingFile) { return; }
+    self.statusContainer.alpha = 1.0;
+    self.progressView.progressTintColor = UIColor.systemBlueColor;
     
+    [[CineplexAPIClient sharedClient] startDownloadWithURL:url withFileID:fileID
+    withProgressCallback:^(NSURLSession *session, NSURLSessionDownloadTask *downloadTask, int64_t bytesWritten, int64_t totalBytesWritten, int64_t totalBytesExpectedToWrite)
+    {
+        [self downloadProgressCallback:session withDownloadTask:downloadTask bytesWritten:bytesWritten totalBytesWritten:totalBytesWritten totalBytesExpectedToWrite:totalBytesExpectedToWrite];
+    }
+    withFinishCallback:^(NSURLSession *session, NSURLSessionDownloadTask *downloadTask, NSURL *location) {
+        [self downloadFinishCallback:session withDownloadTask:downloadTask withLocation:location];
+    }];
+}
+
+- (void)downloadProgressCallback:(NSURLSession *)session withDownloadTask:(NSURLSessionDownloadTask *)downloadTask bytesWritten:(int64_t)bytesWritten totalBytesWritten:(int64_t)totalBytesWritten totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite
+{
     float progress = (float)totalBytesWritten / (float)totalBytesExpectedToWrite;
     self.progressView.progress = progress;
     self.progressStatusLabel.text = [NSString stringWithFormat:@"Downloading '%@': %.2f%%", self.currentDownload.title, progress * 100.0f];
 }
 
-- (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)downloadTask didFinishDownloadingToURL:(NSURL *)location
+- (void)downloadFinishCallback:(NSURLSession *)session withDownloadTask:(NSURLSessionDownloadTask *)downloadTask withLocation:(NSURL *)location
 {
     NSFileManager *fileManager = [NSFileManager defaultManager];
     NSArray *urls = [fileManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask];
@@ -649,15 +747,27 @@
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
         [UIView animateWithDuration:0.25 animations:^{
-            self.statusContainer.alpha = 0;
+            self.currentDownload = nil;
+            if (!self.currentDownload && !self.remuxing) // if a second download is started don't hide the view, same thing if remuxing
+            {
+                self.statusContainer.alpha = 0;
+            }
         } completion:^(BOOL finished) {
-            self.statusContainer.hidden = YES;
-            self.statusContainer.alpha = 1.0;
+            if (self.currentDownload || self.remuxing)
+            {
+                self.statusContainer.alpha = 1.0;
+                self.statusContainer.hidden = NO;
+            }
+            else
+            {
+                self.statusContainer.hidden = YES;
+            }
         }];
     });
     
     self.currentDownload.downloadAvailable = true;
     [self updateIndexFile:self.item.libraryIndex];
+    [self.episodesTableView reloadData];
 }
 
 - (void)updateIndexFile:(NSInteger)itemIndex
