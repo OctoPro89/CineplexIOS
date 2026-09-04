@@ -280,40 +280,24 @@
     
     NSURL *url = [[CineplexAPIClient sharedClient] posterURLForItem:self.item];
 
-    NSURLSessionDataTask *task =
-    [[NSURLSession sharedSession]
-     dataTaskWithURL:url
-     completionHandler:^(NSData *data, NSURLResponse *response, NSError *error)
-    {
-        if (error) {
+    // UIUtils checks the local cache first then downloads if necessary
+    [UIUtils loadImageFromURL:url withCacheId:self.item.itemID completion:^(UIImage *image) {
+        if (image)
+        {
+            self.posterView.image = image;
             return;
         }
 
-        NSHTTPURLResponse *httpResponse = (NSHTTPURLResponse *)response;
-        NSInteger statusCode = httpResponse.statusCode;
-
-        if (statusCode == 200) {
-            UIImage *image = [UIImage imageWithData:data];
-
-            dispatch_async(dispatch_get_main_queue(), ^{
-                self.posterView.image = image;
-            });
-        } else if (statusCode == 404) {
-            // Try tmdb
-            [[CineplexAPIClient sharedClient] tmdbPosterURLForItem:self.item withCompletionCallback:^(NSURL *posterURL) {
-                [UIUtils loadImageFromURL:posterURL completion:^(UIImage *image) {
-                    if (image)
-                    {
-                        self.posterView.image = image;
-                    }
-                }];
+        // try tmdb
+        [[CineplexAPIClient sharedClient] tmdbPosterURLForItem:self.item withCompletionCallback:^(NSURL *posterURL) {
+            [UIUtils loadImageFromURL:posterURL withCacheId:self.item.itemID completion:^(UIImage *image) {
+                if (image)
+                {
+                    self.posterView.image = image;
+                }
             }];
-        } else {
-            // Handle other HTTP errors if needed.
-        }
+        }];
     }];
-    
-    [task resume];
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section
@@ -661,21 +645,28 @@
         NSArray *urls = [fileManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask];
         NSURL *documentsDirectoryURL = [urls firstObject];
         
-        // set suggested filename
         NSString *extension = self.currentDownload.path.pathExtension.lowercaseString;
-        NSString *filename = [NSString stringWithFormat:@"%@.%@", self.currentDownload.title, extension];
+        NSString *filename = [self sanitizeFilename:self.currentDownload.title];
+
+        // if the title doesn't already have an extension, append the one from the download
+        if (filename.pathExtension.length == 0 && extension.length > 0)
+        {
+            filename = [filename stringByAppendingPathExtension:extension];
+        }
+
         NSURL *destinationURL = [documentsDirectoryURL URLByAppendingPathComponent:filename];
-        
+
         // remove existing file if it exists at the destination
         if ([fileManager fileExistsAtPath:destinationURL.path])
         {
             [fileManager removeItemAtURL:destinationURL error:nil];
         }
-        
+
         self.currentDownload.downloadAvailable = false;
         [self updateIndexFile:self.item.libraryIndex];
         [self.episodesTableView reloadData];
         return;
+
     }
     
     if ([CineplexAPIClient sharedClient].downloadingFile) { return; }
@@ -705,7 +696,7 @@
 {
     float progress = (float)totalBytesWritten / (float)totalBytesExpectedToWrite;
     self.progressView.progress = progress;
-    self.progressStatusLabel.text = [NSString stringWithFormat:@"Downloading '%@': %.2f%%", self.currentDownload.title, progress * 100.0f];
+    self.progressStatusLabel.text = [NSString stringWithFormat:@"Downloading '%@': %.2f%%", [self sanitizeFilename:self.currentDownload.title], progress * 100.0f];
 }
 
 - (void)downloadFinishCallback:(NSURLSession *)session withDownloadTask:(NSURLSessionDownloadTask *)downloadTask withLocation:(NSURL *)location
@@ -716,7 +707,7 @@
     
     // set suggested filename
     NSString *extension = self.currentDownload.path.pathExtension.lowercaseString;
-    NSString *suggestedFilename = [NSString stringWithFormat:@"%@.%@", self.currentDownload.title, extension];
+    NSString *suggestedFilename = [NSString stringWithFormat:@"%@.%@", [self sanitizeFilename:self.currentDownload.title], extension];
     NSURL *destinationURL = [documentsDirectoryURL URLByAppendingPathComponent:suggestedFilename];
     
     // remove existing file if it already exists at the destination
@@ -842,6 +833,13 @@
     }
     
     [rootVC presentViewController:alert animated:YES completion:nil];
+}
+
+- (NSString *)sanitizeFilename:(NSString *)filename
+{
+    // get just the filename handling both Windows "\" and Unix "/" paths
+    NSString *title = [filename stringByReplacingOccurrencesOfString:@"\\" withString:@"/"];
+    return title.lastPathComponent;
 }
 
 @end

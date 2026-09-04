@@ -81,9 +81,7 @@
 
     if (item.numSeasons > 0)
     {
-        self.subtitleLabel.text = [NSString stringWithFormat:@"%ld Season%s • %ld Episodes",
-                                   (long)item.numSeasons, item.numSeasons > 1 ? "s" : "",
-                                   (long)item.files.count];
+        self.subtitleLabel.text = [NSString stringWithFormat:@"%ld Season%s • %ld Episodes", (long)item.numSeasons, item.numSeasons > 1 ? "s" : "", (long)item.files.count];
     }
     else
     {
@@ -95,40 +93,33 @@
 
     NSURL *url = [[CineplexAPIClient sharedClient] posterURLForItem:item];
 
-    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error)
-    {
-        if (error) {
+    // UIUtils checks the local cache first then downloads if necessary
+    [UIUtils loadImageFromURL:url withCacheId:item.itemID completion:^(UIImage *image) {
+        if (self.representedItemID != item.itemID)
+            return;
+
+        if (image)
+        {
+            self.posterView.image = image;
             return;
         }
 
-        NSHTTPURLResponse *httpResponse = (NSHTTPURLResponse *)response;
-        NSInteger statusCode = httpResponse.statusCode;
+        // try tmdb
+        [[CineplexAPIClient sharedClient] tmdbPosterURLForItem:item withCompletionCallback:^(NSURL *posterURL) {
+            if (self.representedItemID != item.itemID)
+                return;
 
-        if (statusCode == 200) {
-            UIImage *image = [UIImage imageWithData:data];
-
-            dispatch_async(dispatch_get_main_queue(), ^{
+            [UIUtils loadImageFromURL:posterURL withCacheId:item.itemID completion:^(UIImage *image) {
                 if (self.representedItemID != item.itemID)
                     return;
 
-                self.posterView.image = image;
-            });
-        } else if (statusCode == 404) {
-            // Try tmdb
-            [[CineplexAPIClient sharedClient] tmdbPosterURLForItem:item withCompletionCallback:^(NSURL *posterURL) {
-                [UIUtils loadImageFromURL:posterURL completion:^(UIImage *image) {
-                    if (image)
-                    {
-                        self.posterView.image = image;
-                    }
-                }];
+                if (image)
+                {
+                    self.posterView.image = image;
+                }
             }];
-        } else {
-            // Handle other HTTP errors if needed.
-        }
+        }];
     }];
-
-    [task resume];
 }
 
 - (void)prepareForReuse

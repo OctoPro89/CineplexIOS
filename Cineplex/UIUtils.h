@@ -12,7 +12,7 @@
 
 @interface UIUtils : NSObject
 
-+ (void)loadImageFromURL:(NSURL *)url completion:(void (^)(UIImage *image))completion;
++ (void)loadImageFromURL:(NSURL *)url withCacheId:(uint64_t)cacheId completion:(void (^)(UIImage *image))completion;
 
 @end
 
