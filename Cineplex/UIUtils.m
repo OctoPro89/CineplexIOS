@@ -87,4 +87,11 @@
     [task resume];
 }
 
++ (NSString *)sanitizeFilename:(NSString *)filename
+{
+    // get just the filename handling both Windows "\" and Unix "/" paths
+    NSString *title = [filename stringByReplacingOccurrencesOfString:@"\\" withString:@"/"];
+    return title.lastPathComponent;
+}
+
 @end

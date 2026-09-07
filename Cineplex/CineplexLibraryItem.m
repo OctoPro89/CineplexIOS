@@ -24,20 +24,23 @@
     updated.beginAirDate = dbItem.beginAirDate;
     updated.itemID = dbItem.itemID;
     
-    int i = 0;
-    for (i = 0; i < [updated.files count]; ++i)
+    NSMutableDictionary<NSNumber *, CineplexFile *> *oldFilesByID = [NSMutableDictionary dictionary];
+
+    for (CineplexFile *file in item.files)
     {
-        if ([dbItem.files count] < i + 1)
+        oldFilesByID[@(file.fileID)] = file;
+    }
+
+    for (CineplexFile *updatedFile in updated.files)
+    {
+        CineplexFile *oldFile = oldFilesByID[@(updatedFile.fileID)];
+
+        if (oldFile)
         {
-            // unknown item
-            continue;
-        }
-        
-        if (updated.files[i].fileID == item.files[i].fileID)
-        {
-            updated.files[i].downloadAvailable = item.files[i].downloadAvailable;
+            updatedFile.downloadAvailable = oldFile.downloadAvailable;
         }
     }
+
     return updated;
 }
 

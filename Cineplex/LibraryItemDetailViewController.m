@@ -69,7 +69,18 @@
 
     CineplexAPIClient *client = [CineplexAPIClient sharedClient];
 
-    if (client.downloadingFile /* client.remuxing */)
+    // don't report that something is downloading in another item
+    BOOL foundFile = false;
+    for (NSUInteger i = 0; i < [self.item.files count]; ++i)
+    {
+        if (client.downloadingFileID == self.item.files[i].fileID)
+        {
+            foundFile = true;
+            break;
+        }
+    }
+    
+    if (client.downloadingFile && foundFile /* client.remuxing */)
     {
         self.statusContainer.hidden = NO;
         self.progressView.progress = client.currentDownloadProgress;
@@ -102,6 +113,10 @@
             if (!strongSelf) return;
             [strongSelf downloadFinishCallback:session withDownloadTask:downloadTask withLocation:location];
         };
+    }
+    else
+    {
+        self.statusContainer.hidden = YES;
     }
 }
 
@@ -339,7 +354,7 @@
     {
         cell.textLabel.text = [NSString stringWithFormat:@"Season %ld Episode %ld", (long)file.season, (long)file.episode];
     }
-    cell.detailTextLabel.text = file.title;// filename;
+    cell.detailTextLabel.text = [UIUtils sanitizeFilename:file.title];// filename;
     
     // TODO: maybe should use if (file.remuxAvailable || file.downloadAvailable)
     if (file.remuxAvailable)
@@ -412,7 +427,7 @@
         NSURL *documentsDirectoryURL = [urls firstObject];
 
         NSString *extension = file.path.pathExtension.lowercaseString;
-        NSString *filename = [NSString stringWithFormat:@"%@.%@", file.title, extension];
+        NSString *filename = file.title.pathExtension.length > 0 ? [UIUtils sanitizeFilename:file.title] : [NSString stringWithFormat:@"%@.%@", file.title, extension];
         NSURL *sourceURL = [documentsDirectoryURL URLByAppendingPathComponent:filename];
         
         // remove existing file if it already exists at the destination
@@ -646,7 +661,7 @@
         NSURL *documentsDirectoryURL = [urls firstObject];
         
         NSString *extension = self.currentDownload.path.pathExtension.lowercaseString;
-        NSString *filename = [self sanitizeFilename:self.currentDownload.title];
+        NSString *filename = [UIUtils sanitizeFilename:self.currentDownload.title];
 
         // if the title doesn't already have an extension, append the one from the download
         if (filename.pathExtension.length == 0 && extension.length > 0)
@@ -663,7 +678,8 @@
         }
 
         self.currentDownload.downloadAvailable = false;
-        [self updateIndexFile:self.item.libraryIndex];
+//        [self updateIndexFile:self.item.libraryIndex];
+        [self updateIndexFile];
         [self.episodesTableView reloadData];
         return;
 
@@ -696,7 +712,7 @@
 {
     float progress = (float)totalBytesWritten / (float)totalBytesExpectedToWrite;
     self.progressView.progress = progress;
-    self.progressStatusLabel.text = [NSString stringWithFormat:@"Downloading '%@': %.2f%%", [self sanitizeFilename:self.currentDownload.title], progress * 100.0f];
+    self.progressStatusLabel.text = [NSString stringWithFormat:@"Downloading '%@': %.2f%%", [UIUtils sanitizeFilename:self.currentDownload.title], progress * 100.0f];
 }
 
 - (void)downloadFinishCallback:(NSURLSession *)session withDownloadTask:(NSURLSessionDownloadTask *)downloadTask withLocation:(NSURL *)location
@@ -707,7 +723,10 @@
     
     // set suggested filename
     NSString *extension = self.currentDownload.path.pathExtension.lowercaseString;
-    NSString *suggestedFilename = [NSString stringWithFormat:@"%@.%@", [self sanitizeFilename:self.currentDownload.title], extension];
+    NSString *suggestedFilename = [UIUtils sanitizeFilename:self.currentDownload.title];
+    
+    if (suggestedFilename.pathExtension.length == 0 && extension.length > 0) { suggestedFilename = [suggestedFilename stringByAppendingPathExtension:extension]; }
+    
     NSURL *destinationURL = [documentsDirectoryURL URLByAppendingPathComponent:suggestedFilename];
     
     // remove existing file if it already exists at the destination
@@ -757,10 +776,11 @@
     });
     
     self.currentDownload.downloadAvailable = true;
-    [self updateIndexFile:self.item.libraryIndex];
+    [self updateIndexFile];
     [self.episodesTableView reloadData];
 }
 
+/*
 - (void)updateIndexFile:(NSInteger)itemIndex
 {
     NSString *documentsDirectory = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
@@ -775,7 +795,7 @@
         [plistFiles addObject:@{
             @"fileID": @(file.fileID),
             @"path": file.path,
-            @"title": file.title,
+            @"title": [UIUtils sanitizeFilename:file.title], // it's possible this contains things like "D:/Media/TV/video.mp4" etc
             @"remuxAvailable": @(file.remuxAvailable),
             @"season": @(file.season),
             @"episode": @(file.episode),
@@ -801,6 +821,75 @@
     
     [self.episodesTableView reloadData];
 }
+ */
+- (void)updateIndexFile
+{
+    NSString *documentsDirectory = NSSearchPathForDirectoriesInDomains( NSDocumentDirectory, NSUserDomainMask, YES ).firstObject;
+    NSString *filePath = [documentsDirectory stringByAppendingPathComponent:@"index.plist"];
+    NSMutableDictionary *index = [NSMutableDictionary dictionaryWithContentsOfFile:filePath];
+
+    if (!index || ![index[@"items"] isKindOfClass:[NSArray class]])
+    {
+        return;
+    }
+
+    NSMutableArray *items = [index[@"items"] mutableCopy];
+
+    NSMutableDictionary *plistItem = [NSMutableDictionary dictionary];
+    NSMutableArray *plistFiles = [NSMutableArray array];
+
+    for (CineplexFile *file in self.item.files)
+    {
+        [plistFiles addObject:@{
+            @"fileID": @(file.fileID),
+            @"path": file.path ?: @"",
+            @"title": [UIUtils sanitizeFilename:file.title] ?: @"",
+            @"remuxAvailable": @(file.remuxAvailable),
+            @"season": @(file.season),
+            @"episode": @(file.episode),
+            @"downloadAvailable": @(file.downloadAvailable)
+        }];
+    }
+
+    plistItem[@"itemID"] = @(self.item.itemID);
+    plistItem[@"title"] = self.item.title ?: @"";
+    plistItem[@"beginAirDate"] = self.item.beginAirDate ?: @"";
+    plistItem[@"desc"] = self.item.desc ?: @"";
+    plistItem[@"numSeasons"] = @(self.item.numSeasons);
+    plistItem[@"files"] = plistFiles;
+    plistItem[@"libraryIndex"] = @(self.item.libraryIndex);
+
+    NSInteger existingIndex = NSNotFound;
+
+    for (NSInteger i = 0; i < items.count; i++)
+    {
+        NSDictionary *existingItem = items[i];
+
+        if ([existingItem[@"itemID"] unsignedLongLongValue] == self.item.itemID)
+        {
+            existingIndex = i;
+            break;
+        }
+    }
+
+    if (existingIndex != NSNotFound)
+    {
+        items[existingIndex] = plistItem;
+    }
+    else
+    {
+        // The item wasn't in the cache yet
+        [items addObject:plistItem];
+    }
+
+    index[@"items"] = items;
+
+    if (![index writeToFile:filePath atomically:YES])
+    {
+        [self showErrorDialog:@"Cache error" withMessage:@"Failed to save indexing file"];
+    }
+}
+
 
 - (void)showErrorDialog:(NSString *)title withMessage:(NSString *)msg
 {
@@ -833,13 +922,6 @@
     }
     
     [rootVC presentViewController:alert animated:YES completion:nil];
-}
-
-- (NSString *)sanitizeFilename:(NSString *)filename
-{
-    // get just the filename handling both Windows "\" and Unix "/" paths
-    NSString *title = [filename stringByReplacingOccurrencesOfString:@"\\" withString:@"/"];
-    return title.lastPathComponent;
 }
 
 @end

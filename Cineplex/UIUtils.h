@@ -13,6 +13,7 @@
 @interface UIUtils : NSObject
 
 + (void)loadImageFromURL:(NSURL *)url withCacheId:(uint64_t)cacheId completion:(void (^)(UIImage *image))completion;
++ (NSString *)sanitizeFilename:(NSString *)filename;
 
 @end
 
